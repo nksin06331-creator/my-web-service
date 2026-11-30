@@ -47,6 +47,7 @@ function restoreDraft() {
 }
 
 const node = (tag, text, cls) => { const el = document.createElement(tag); if (text) el.textContent = text; if (cls) el.className = cls; return el; };
+const questionLegend = (number, title, type) => { const legend = node('legend'); legend.append(node('span', number, 'q-num'), node('span', title, 'q-title'), ...(type ? [node('span', type, 'q-type')] : [])); return legend; };
 function updateProgress() {
   if (templeSurvey) return updateTempleProgress();
   if (hearingData) return updateHearingProgress();
@@ -136,6 +137,8 @@ $('copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(text); dirty = false;
     $('copy-status').textContent = 'コピーしました。メッセージに貼り付けて送ってください。'; $('fallback').hidden = true;
+    $('copy').classList.add('is-copied'); $('copy').firstChild.textContent = 'コピーしました ';
+    clearTimeout($('copy').resetTimer); $('copy').resetTimer = setTimeout(() => { $('copy').classList.remove('is-copied'); $('copy').firstChild.textContent = '回答をコピー '; }, 2500);
   } catch {
     $('export-text').value = text; $('fallback').hidden = false; $('export-text').focus(); $('export-text').select();
     $('copy-status').textContent = '自動コピーを利用できません。下のテキストを選択してコピーしてください。';
@@ -233,7 +236,7 @@ function renderSalon() {
   $('name').value = ''; $('overall').value = '';
   salonQuestions.forEach((q, i) => {
     const section = node('fieldset', '', 'card salon-question'); section.id = `question-${i}`;
-    section.append(node('legend', `${i + 1}. ${q.title}${q.multiple ? '【複数選択】' : ''}`));
+    section.append(questionLegend(String(i + 1), q.title, q.multiple ? '複数選択' : ''));
     q.options.forEach((option, j) => {
       const label = node('label', '', 'salon-option');
       const input = node('input'); input.type = q.multiple ? 'checkbox' : 'radio';
@@ -289,7 +292,8 @@ async function initialize() {
   if (!result.ok) throw new Error('宛先を読み込めませんでした。再読み込みしてください。');
   recipients = await result.json();
   for (const recipient of recipients) {
-    const button = node('button', `${recipient.label} →`, 'recipient-button');
+    const button = node('button', '', 'recipient-button');
+    button.append(node('span', recipient.label), node('span', '→', 'recipient-arrow'));
     button.type = 'button';
     button.addEventListener('click', async () => {
       try {
@@ -329,6 +333,8 @@ function updateNavigation() {
   $('next-status').textContent = remaining ? `${noun} あと${remaining}件 · 途中で閉じても続きから入力できます` : 'すべて入力できました。回答をコピーして共有できます。';
   $('next-incomplete').textContent = remaining ? `${noun}へ進む ↓` : '回答を確認・共有 ↗';
   document.querySelector('.track').setAttribute('aria-valuenow', String(parseInt($('percent').textContent, 10) || 0));
+  $('mini-progress').style.width = $('percent').textContent;
+  document.querySelector('.workspace-tools').classList.toggle('is-complete', !remaining);
   document.querySelectorAll('.salon-question').forEach(section => {
     const answered = !!section.querySelector('.salon-choice:checked');
     section.classList.toggle('is-answered', answered);
@@ -443,7 +449,10 @@ function updateTempleProgress() {
   $('count').textContent = done; $('total').textContent = `/ ${questions.length}`;
   $('percent').textContent = `${Math.round(done / questions.length * 100)}%`;
   $('progress').style.width = $('percent').textContent;
-  templeSurvey.questions.forEach(q => $(`temple-${q.id}`).classList.toggle('is-answered', templeAnswered(q)));
+  templeSurvey.questions.forEach(q => {
+    const section = $(`temple-${q.id}`); section.classList.toggle('is-answered', templeAnswered(q));
+    const clear = section.querySelector('.clear-choice'); if (clear) clear.disabled = !section.querySelector('.temple-choice:checked');
+  });
   updateNavigation();
 }
 function saveTempleDraft() {
@@ -478,7 +487,7 @@ function renderTempleSurvey() {
       });
       label.append(input, node('span', option)); section.append(label);
     });
-    const clear = node('button', '選択を解除', 'quiet'); clear.type = 'button';
+    const clear = node('button', '選択を解除', 'quiet clear-choice'); clear.type = 'button'; clear.setAttribute('aria-label', `${q.title} の選択を解除`);
     clear.addEventListener('click', () => { section.querySelectorAll('input').forEach(el => { el.checked = false; }); section.dispatchEvent(new Event('input', {bubbles: true})); });
     section.append(clear);
     if (q.options.includes('その他')) {
@@ -488,8 +497,8 @@ function renderTempleSurvey() {
   };
   templeSurvey.questions.forEach((q, i) => {
     const section = node('fieldset', '', 'card temple-question'); section.id = `temple-${q.id}`;
-    const type = q.type === 'multiple' ? '（複数選択可）' : q.type === 'single' ? '（単一選択）' : q.type === 'matrix' ? '（項目ごとに選択）' : q.optional ? '（自由記述・任意回答）' : '（自由記述）';
-    section.append(node('legend', `Q${i + 1}. ${q.title}${type}`));
+    const type = q.type === 'multiple' ? '複数選択可' : q.type === 'single' ? '単一選択' : q.type === 'matrix' ? '項目ごとに選択' : q.optional ? '自由記述・任意' : '自由記述';
+    section.append(questionLegend(`Q${i + 1}`, q.title, type));
     if (q.help) section.append(node('p', q.help, 'hint'));
     if (q.type === 'single' || q.type === 'multiple') choices(q, section);
     else if (q.type === 'matrix') q.rows.forEach(row => {
