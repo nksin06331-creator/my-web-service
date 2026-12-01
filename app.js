@@ -204,7 +204,7 @@ function configureRecipientView() {
     document.querySelector('.intro p').textContent = `目的：${hearingData.purpose} 分かる範囲でご記入ください。`;
     document.querySelector('.summary .eyebrow').textContent = 'YOUR ANSWERS';
     document.querySelector('.summary p').lastChild.textContent = ' 回答済み';
-    document.querySelector('.export p').textContent = `質問への回答と${hearingData.summaryTitle || 'ヒアリング後の整理'}をまとめてコピーできます。メッセージなどに貼り付けて共有してください。`;
+    document.querySelector('.export p').textContent = hearingData.summary.length ? `質問への回答と${hearingData.summaryTitle || 'ヒアリング後の整理'}をまとめてコピーできます。メッセージなどに貼り付けて共有してください。` : '確認事項と回答全文をコピーできます。メッセージなどに貼り付けて共有してください。';
   }
 }
 function salonValues(q) {
@@ -300,7 +300,7 @@ async function initialize() {
         const result = await api('/api/select', {body: JSON.stringify({id: recipient.id})});
         if (!result.ok) throw new Error('宛先を選択できませんでした。');
         selectedRecipient = recipient;
-        $('login-button').firstChild.textContent = ['salon', 'sumire', 'fukushoji'].includes(recipient.id) ? '質問フォームを開く ' : 'チェックリストを開く ';
+        $('login-button').firstChild.textContent = ['salon', 'sumire', 'fukushoji', 'land'].includes(recipient.id) ? '質問フォームを開く ' : 'チェックリストを開く ';
         STORAGE_KEY = recipient.storageKey;
         $('login-title').textContent = `${recipient.label}への質問`;
         $('login-error').textContent = ''; $('password').value = '';
@@ -399,6 +399,7 @@ function renderHearing() {
       row.append(answer); section.append(row);
     });
   });
+  if (hearingData.summary.length || hearingData.note) {
   const summary = addSection(hearingData.summaryTitle || 'ヒアリング後の整理', 'hearing-summary');
   summary.append(node('p', hearingData.summaryHelp || 'ヒアリング後に記入する欄です。質問の回答数には含まれません。', 'hint'));
   hearingData.summary.forEach((title, i) => {
@@ -406,6 +407,7 @@ function renderHearing() {
     const answer = node('textarea'); answer.id = label.htmlFor; answer.rows = 3; answer.className = 'hearing-summary'; answer.placeholder = hearingData.summaryPlaceholder || '整理した内容をご記入ください'; summary.append(label, answer);
   });
   if (hearingData.note) summary.append(node('p', `※${hearingData.note}`, 'hint'));
+  }
   $('form-title').textContent = selectedRecipient.title;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -426,7 +428,7 @@ function hearingAnswerText() {
     lines.push(`${i + 1}. ${group.title}`, '');
     group.items.forEach(q => lines.push(q.title, ...(q.prompts || []).map(text => `・${text}`), `回答：${$(`hearing-${q.id}`).value.trim() || '未回答'}`, ''));
   });
-  lines.push(hearingData.summaryTitle || 'ヒアリング後の整理', '');
+  if (hearingData.summary.length) lines.push(hearingData.summaryTitle || 'ヒアリング後の整理', '');
   hearingData.summary.forEach((title, i) => lines.push(`${title}：`, $(`hearing-summary-${i}`).value.trim() || '未記入', ''));
   if (hearingData.note) lines.push(`※${hearingData.note}`);
   return lines.join('\n');
