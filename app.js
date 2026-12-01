@@ -92,8 +92,9 @@ async function load() {
   if (response.status === 401) return false;
   if (!response.ok) throw new Error('読み込みに失敗しました。もう一度お試しください。');
   const data = await response.json();
-  templeSurvey = ((selectedRecipient?.id === 'fukushoji' && data.schema === 'temple-survey-v1') || (selectedRecipient?.id === 'land' && data.schema === 'land-survey-v1')) ? data : null;
-  hearingData = data.schema === 'hearing-v1' ? data : null;
+  templeSurvey = ((selectedRecipient?.id === 'fukushoji' && data.schema === 'temple-survey-v1') || (selectedRecipient?.id === 'land' && (data.schema === 'land-survey-v1' || data.surveySchema === 'land-survey-v1'))) ? data : null;
+  if (templeSurvey && selectedRecipient?.id === 'land') templeSurvey = {...data, schema: 'land-survey-v1'};
+  hearingData = !templeSurvey && data.schema === 'hearing-v1' ? data : null;
   salonQuestions = selectedRecipient?.id === 'salon' && data.schema === 'salon-status-v2' ? data.questions : null;
   configureRecipientView();
   if (templeSurvey) renderTempleSurvey(); else if (hearingData) renderHearing(); else if (salonQuestions) renderSalon(); else { groups = data; render(); }
