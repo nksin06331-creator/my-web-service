@@ -92,7 +92,7 @@ async function load() {
   if (response.status === 401) return false;
   if (!response.ok) throw new Error('読み込みに失敗しました。もう一度お試しください。');
   const data = await response.json();
-  templeSurvey = selectedRecipient?.id === 'fukushoji' && data.schema === 'temple-survey-v1' ? data : null;
+  templeSurvey = ((selectedRecipient?.id === 'fukushoji' && data.schema === 'temple-survey-v1') || (selectedRecipient?.id === 'land' && data.schema === 'land-survey-v1')) ? data : null;
   hearingData = data.schema === 'hearing-v1' ? data : null;
   salonQuestions = selectedRecipient?.id === 'salon' && data.schema === 'salon-status-v2' ? data.questions : null;
   configureRecipientView();
@@ -161,6 +161,10 @@ $('clear-draft').addEventListener('click', () => {
       localStorage.removeItem('salon-opening-plan:2026-11:v1');
     }
     if (selectedRecipient?.id === 'fukushoji') localStorage.removeItem('personal-note:fukushoji:hearing:v1');
+    if (selectedRecipient?.id === 'land') {
+      localStorage.removeItem('personal-note:land:hearing:v1');
+      localStorage.removeItem('personal-note:land:hearing:v2');
+    }
     localStorage.removeItem(STORAGE_KEY);
   } catch {
     $('save-status').textContent = '保存データを削除できませんでした。ブラウザーのサイトデータ設定を確認してください。';
@@ -452,7 +456,10 @@ function updateTempleProgress() {
   $('percent').textContent = `${Math.round(done / questions.length * 100)}%`;
   $('progress').style.width = $('percent').textContent;
   templeSurvey.questions.forEach(q => {
-    const section = $(`temple-${q.id}`); section.classList.toggle('is-answered', templeAnswered(q));
+    const section = $(`temple-${q.id}`);
+    const other = $(`temple-other-wrap-${q.id}`);
+    if (other && templeSurvey.conditionalOther) other.hidden = !templeValues(q).includes('その他');
+    section.classList.toggle('is-answered', templeAnswered(q));
     const clear = section.querySelector('.clear-choice'); if (clear) clear.disabled = !section.querySelector('.temple-choice:checked');
   });
   updateNavigation();
@@ -470,11 +477,11 @@ function renderTempleSurvey() {
   groups = []; $('sections').replaceChildren(); $('months').replaceChildren();
   $('months').hidden = true; document.querySelector('.closing').hidden = true;
   $('name').value = ''; $('overall').value = ''; dirty = false;
-  document.querySelector('.intro .eyebrow').textContent = 'FUKUSHOJI · WORK IMPROVEMENT';
+  document.querySelector('.intro .eyebrow').textContent = templeSurvey.eyebrow || 'FUKUSHOJI · WORK IMPROVEMENT';
   $('form-title').textContent = templeSurvey.title;
-  const intro = document.querySelector('.intro p'); intro.replaceChildren(...(templeSurvey.authorIntroduction ? [node('span', templeSurvey.authorIntroduction, 'author-introduction'), node('br'), node('br')] : []), node('strong', 'アンケートの目的'), node('br'), node('span', templeSurvey.purpose), node('br'), node('span', templeSurvey.introduction), node('br'), node('span', templeSurvey.estimate));
+  const intro = document.querySelector('.intro p'); intro.replaceChildren(...(templeSurvey.authorIntroduction ? [node('span', templeSurvey.authorIntroduction, 'author-introduction'), node('br'), node('br')] : []), node('strong', templeSurvey.purposeHeading || 'アンケートの目的'), node('br'), node('span', templeSurvey.purpose), node('br'), node('span', templeSurvey.introduction), node('br'), node('span', templeSurvey.estimate));
   document.querySelector('.summary .eyebrow').textContent = 'YOUR ANSWERS';
-  document.querySelector('.summary p').lastChild.textContent = ' 回答済み（任意のQ10を除く）';
+  document.querySelector('.summary p').lastChild.textContent = ` 回答済み${templeSurvey.progressNote ?? '（任意のQ10を除く）'}`;
   document.querySelector('.export p').textContent = '回答全文をコピーできます。コピーしたテキストをメッセージなどに貼り付けて共有してください。';
   const choices = (q, section) => {
     q.options.forEach((option, i) => {
@@ -494,10 +501,14 @@ function renderTempleSurvey() {
     section.append(clear);
     if (q.options.includes('その他')) {
       const label = node('label', 'その他の内容（任意）'); label.htmlFor = `temple-other-${q.id}`;
-      const other = node('textarea'); other.id = label.htmlFor; other.className = 'temple-text'; other.rows = 2; section.append(label, other);
+      const other = node('textarea'); other.id = label.htmlFor; other.className = 'temple-text'; other.rows = 2;
+      const wrapper = node('div'); wrapper.id = `temple-other-wrap-${q.id}`; wrapper.append(label, other);
+      if (templeSurvey.conditionalOther) wrapper.hidden = true;
+      section.append(wrapper);
     }
   };
   templeSurvey.questions.forEach((q, i) => {
+    if (q.groupTitle) $('sections').append(node('h2', q.groupTitle, 'survey-group-title'));
     const section = node('fieldset', '', 'card temple-question'); section.id = `temple-${q.id}`;
     const type = q.type === 'multiple' ? '複数選択可' : q.type === 'single' ? '単一選択' : q.type === 'matrix' ? '項目ごとに選択' : q.optional ? '自由記述・任意' : '自由記述';
     section.append(questionLegend(`Q${i + 1}`, q.title, type));
@@ -541,13 +552,14 @@ function renderTempleSurvey() {
   updateTempleProgress(); $('login').hidden = true; $('workspace').hidden = false; focusWorkspace();
 }
 function templeAnswerText() {
-  const lines = [templeSurvey.title, ...(templeSurvey.authorIntroduction ? [templeSurvey.authorIntroduction, ''] : []), 'アンケートの目的', templeSurvey.purpose, templeSurvey.introduction, templeSurvey.estimate, `お名前：${$('name').value.trim() || '未記入'}`, ''];
+  const lines = [templeSurvey.title, ...(templeSurvey.authorIntroduction ? [templeSurvey.authorIntroduction, ''] : []), templeSurvey.purposeHeading || 'アンケートの目的', templeSurvey.purpose, templeSurvey.introduction, templeSurvey.estimate, `お名前：${$('name').value.trim() || '未記入'}`, ''];
   templeSurvey.questions.forEach((q, i) => {
+    if (q.groupTitle) lines.push(q.groupTitle, '');
     lines.push(`Q${i + 1}. ${q.title}`);
     const value = templeValues(q);
     if (q.type === 'matrix') q.rows.forEach(row => lines.push(`${row.title}：${value[row.id] || '未回答'}`));
     else lines.push(`回答：${q.type === 'text' ? value.trim() || '未記入' : value.join('／') || '未回答'}`);
-    const other = $(`temple-other-${q.id}`)?.value.trim(); if (other) lines.push(`その他の内容：${other}`);
+    const other = $(`temple-other-${q.id}`)?.value.trim(); if (other && (!templeSurvey.conditionalOther || value.includes('その他'))) lines.push(`その他の内容：${other}`);
     lines.push('');
   });
   lines.push(templeSurvey.thanks, templeSurvey.closing); return lines.join('\n');
